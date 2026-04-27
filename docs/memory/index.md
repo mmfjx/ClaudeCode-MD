@@ -53,6 +53,35 @@ Claude 的"做梦"机制——后台静默整合记忆的深度解析，涵盖�
 
 ---
 
+### [04-claw-swarm-comparison.md](./04-claw-swarm-comparison.md) — Claw-Swarm 对照
+
+从多 Agent 群体协作视角，对照 `claw-swarm` 与 Claude Code 记忆系统，涵盖：
+
+- **Claw-Swarm 简介**：12 维信号场、7 域架构、仿生协作、多 Agent 编排
+- **与 Claude Code memory 的关系**：思想相似但实现目标不同
+- **核心差异对照**：长期知识库 vs 多 Agent 协作场
+- **互相借鉴方向**：运行时信号、记忆衰减、AutoDream 整合、检索注入
+- **评估注意事项**：源码关键路径、真实协作收益、信号更新规则、OpenClaw 集成
+
+**适合人群**：想比较多 Agent 记忆/协作系统设计的开发者和架构师
+
+---
+
+### [05-technical-sharing.md](./05-technical-sharing.md) — 技术分享稿
+
+结合真实源码、专题文档和 `memorysum` 汇总材料，面向技术分享场景重新梳理：
+
+- **真实架构**：启动注入、按需召回、后台提取、AutoDream 四条链路
+- **准确纠偏**：不是向量数据库，不是普通 File Watcher 流水线
+- **核心机制**：Markdown 存储、frontmatter manifest、Sonnet selector、meta attachment
+- **后台维护**：forked agent 自动提取、最小权限、AutoDream 整合
+- **扩展作用域**：Agent memory、Team memory、KAIROS 日志模式
+- **设计启发**：只记不可推导信息、索引/内容分离、召回需验证
+
+**适合人群**：准备做内部分享、架构复盘或重新理解 Claude Code memory 的开发者
+
+---
+
 ## 🖼️ 配图说明
 
 所有配图采用深色背景（#1a1a2e）+ Anthropic 品牌橙铜色（#D97757）风格，与 Claude Code 官方文档一致。

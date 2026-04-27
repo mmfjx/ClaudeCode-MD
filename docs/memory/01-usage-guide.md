@@ -87,7 +87,7 @@ Claude 保存：grafana.internal/d/api-latency 是 oncall 延迟仪表板 — �
 3. 后台启动一个**记忆提取子代理**
 4. 子代理分析最近的对话内容
 5. 识别出值得保存的记忆
-6. 写入记忆文件 + 更新 MEMORY.md 索引
+6. 写入记忆文件；启用索引时再更新 `MEMORY.md`
 
 终端会显示通知：
 ```
@@ -132,11 +132,13 @@ Claude：[立即保存为 feedback 类型记忆]
 └── projects/
     └── {项目路径哈希}/
         └── memory/                    ← 自动记忆目录
-            ├── MEMORY.md              ← 索引文件（始终加载到上下文）
+            ├── MEMORY.md              ← 记忆入口 / 索引文件
             ├── user_role.md           ← 用户画像记忆
             ├── feedback_testing.md    ← 行为反馈记忆
             ├── project_freeze.md      ← 项目动态记忆
             ├── reference_linear.md    ← 外部引用记忆
+            ├── logs/                  ← KAIROS / assistant-mode 下的按日追加日志
+            │   └── YYYY/MM/YYYY-MM-DD.md
             └── team/                  ← 团队共享记忆（如启用）
                 ├── MEMORY.md
                 └── ...
@@ -160,9 +162,9 @@ type: feedback
 **How to apply:** 编写或审查测试时，确保数据库操作使用真实连接。
 ```
 
-### MEMORY.md 索引文件
+### `MEMORY.md` 索引文件
 
-MEMORY.md 是索引而不是内容。它**始终加载到上下文**中，每行一个条目：
+`MEMORY.md` 是索引而不是内容。它会作为记忆入口加载到上下文中，每行一个条目：
 
 ```markdown
 - [用户角色](user_role.md) — 数据科学家，关注可观测性/日志
@@ -170,6 +172,10 @@ MEMORY.md 是索引而不是内容。它**始终加载到上下文**中，每行
 - [合并冻结](project_freeze.md) — 2026-03-05 起冻结非关键合并
 - [Bug 追踪](reference_linear.md) — 流水线 bug 在 Linear INGEST 项目
 ```
+
+在普通 / TEAMMEM 模式下，新记忆通常写入主题文件，并在启用索引时补一条 `MEMORY.md` 指针。
+
+在 KAIROS 模式下，`MEMORY.md` 更像是**夜间蒸馏后的索引**：新记忆先追加到今日日志，后续再由 dream 流程整理回主题文件和索引。
 
 **限制**：最多 200 行或 25KB，超出会被截断。
 
@@ -219,28 +225,38 @@ Claude：[本次对话中不使用任何记忆内容]
 
 ## 六、记忆的生命周期
 
-![记忆生命周期](./images/04-memory-lifecycle.png)
+```mermaid
+flowchart TD
+    A[对话中学到新信息] --> B[自动提取 / 显式保存]
+    B --> C{当前模式?}
 
-```
-对话中学到新信息
-      ↓
- 自动提取 / 显式保存
-      ↓
-  写入记忆文件 + 索引
-      ↓
- 下次对话加载 MEMORY.md
-      ↓
-  智能选择相关记忆（Sonnet）
-      ↓
-   注入到对话上下文
-      ↓
-  记忆变旧？验证后再使用
-      ↓
-  过时？更新或删除
-      ↓
- （24h + 5个会话后）
-      ↓
-  AutoDream 后台整合记忆
+    C -->|普通 / TEAMMEM| D[写入记忆文件]
+    D --> E{启用索引?}
+    E -->|是| F[更新 MEMORY.md]
+    E -->|否| G[跳过索引更新]
+
+    C -->|KAIROS| H[追加到今日日志]
+    H --> I[后续由 dream 流程蒸馏回主题文件和索引]
+
+    F --> J[后续会话加载 MEMORY.md]
+    G --> J
+    I --> J
+
+    J --> K[Sonnet 选择相关记忆]
+    K --> L[注入对话上下文]
+    L --> M{记忆可能已陈旧?}
+    M -->|否| N[按当前记忆继续协作]
+    M -->|是| O[先验证再使用]
+    O --> P{确认已过时?}
+    P -->|是| Q[更新或删除旧记忆]
+    P -->|否| N
+    Q --> N
+
+    N --> R{满足 AutoDream 条件?<br/>至少 24h 且至少 5 个会话}
+    R -->|否| S[等待后续积累]
+    R -->|是| T[AutoDream 后台整合]
+    T --> U[按需更新 MEMORY.md 与相关主题文件]
+    U --> J
 ```
 
 ### AutoDream —— "做梦"整理记忆

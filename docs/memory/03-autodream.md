@@ -19,9 +19,9 @@ AutoDream 是 Claude Code 的 **后台记忆整合机制**，内部代号 **"Dre
 | 人类 | Claude Code |
 |------|-------------|
 | 白天随手记笔记 | `extractMemories` — 每次对话后提取新记忆 |
-| 晚上睡觉时整理笔记本 | `autoDream` — 定期回顾多个会话，整合全部记忆 |
+| 晚上睡觉时整理笔记本 | `autoDream` — 定期回顾已有记忆和多个会话线索，做后台整合 |
 
-当你不活跃时（默认间隔 24 小时、积累 5 个会话后），Claude 会在后台静默启动一个 **"做梦"子智能体**（forked subagent），回顾所有近期会话记录，将零散的记忆整合为结构化的、去重的、去过时的持久化知识。
+当你不活跃时（默认间隔 24 小时、积累 5 个会话后），Claude 会在后台静默启动一个 **"做梦"子智能体**（forked subagent），回顾已有记忆文件和近期会话线索，并在需要时窄范围检索转录，将零散记忆整合为结构化、去重、去过时的持久化知识。
 
 **关键源码**：`src/services/autoDream/autoDream.ts`
 
@@ -99,7 +99,7 @@ if (!toolUseContext.agentId) {
 
 ```
 - ls 记忆目录，查看已有文件
-- 读取 MEMORY.md 索引，理解当前知识结构
+- 如存在 `MEMORY.md`，先读取索引，理解当前知识结构
 - 浏览现有主题文件，避免创建重复
 - 如存在 logs/ 或 sessions/ 子目录，检查最近条目
 ```
@@ -263,7 +263,7 @@ export function isAutoDreamEnabled(): boolean {
 |------|----------------|-----------|
 | **触发频率** | 每次对话回合结束 | 每 24h + 5 个会话 |
 | **触发位置** | `stopHooks.ts` L149 | `stopHooks.ts` L155 |
-| **处理范围** | 当前对话最近的消息 | 多个会话的历史记录 |
+| **处理范围** | 当前对话最近的消息 | 多个会话的历史记录 + 现有记忆文件 |
 | **目标** | 提取新记忆 | 整合/去重/修剪已有记忆 |
 | **人类类比** | 白天随手记笔记 | 睡觉时整理笔记本 |
 | **共享组件** | `createAutoMemCanUseTool` | `createAutoMemCanUseTool` |
@@ -275,15 +275,15 @@ export function isAutoDreamEnabled(): boolean {
 ```
 每次对话结束
     ↓
-extractMemories → 提取新记忆片段 → 写入 *.md + MEMORY.md
+extractMemories → 提取新记忆片段 → 写入 *.md（需要索引时再更新 MEMORY.md）
     ↓
 （积累 24h + 5个会话后）
     ↓
-autoDream → 回顾所有记忆 + 会话记录
+autoDream → 回顾已有记忆文件 + 会话线索（必要时再查转录）
     ↓
 合并重复 / 修正过时 / 删除矛盾 / 压缩索引
     ↓
-MEMORY.md 和主题文件焕然一新
+按需更新 MEMORY.md 与相关主题文件
 ```
 
 ---

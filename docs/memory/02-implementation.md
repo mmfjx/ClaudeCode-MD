@@ -93,7 +93,42 @@ settings.json autoMemoryEnabled    → 跟随设置
 
 ## 三、系统提示词注入
 
-![提示词注入流程](./images/07-prompt-injection.png)
+```mermaid
+flowchart TD
+    A["loadMemoryPrompt()"] --> B{"auto memory<br/>是否启用?"}
+
+    B -- 否 --> Z["return null<br/>不注入记忆提示词"]
+
+    B -- 是 --> C{"KAIROS 开启<br/>且会话已激活?"}
+    C -- 是 --> K["buildAssistantDailyLogPrompt(skipIndex)<br/>按日追加日志模式"]
+    C -- 否 --> D{"TEAMMEM 开启<br/>且团队记忆可用?"}
+
+    D -- 是 --> T["buildCombinedMemoryPrompt(extraGuidelines, skipIndex)<br/>个人 + 团队双目录提示词"]
+    D -- 否 --> N["buildMemoryLines('auto memory', autoDir, extraGuidelines, skipIndex).join('\n')<br/>单目录提示词"]
+
+    K --> K1["新记忆写入当日日志<br/>logs/YYYY/MM/YYYY-MM-DD.md"]
+    K1 --> K2["append-only<br/>不直接维护 MEMORY.md"]
+    K2 --> K3["夜间流程蒸馏为主题文件 + MEMORY.md"]
+
+    T --> T1["说明 private / team 两个目录"]
+    T1 --> T2["定义四类 memory + scope 规则"]
+    T2 --> T3{"skipIndex?"}
+    T3 -- 否 --> T4["两步保存：<br/>1. 写 memory 文件<br/>2. 更新各目录的 MEMORY.md 索引"]
+    T3 -- 是 --> T5["只写 memory 文件<br/>不要求更新索引"]
+
+    N --> N1["说明单个 memory 目录"]
+    N1 --> N2["包含 types / what not to save / how to save / when to access"]
+    N2 --> N3{"skipIndex?"}
+    N3 -- 否 --> N4["保存分两步：<br/>1. 写 memory 文件<br/>2. 更新 MEMORY.md 索引"]
+    N3 -- 是 --> N5["只写 memory 文件<br/>不要求更新索引"]
+
+    N --> S["可选附加 Searching past context 段落"]
+    T --> S
+    K --> S2["可选附加 Searching past context 段落"]
+
+    M["buildMemoryPrompt()（补充说明）"] -.-> M1["在 buildMemoryLines() 基础上读取并附加 MEMORY.md 内容"]
+    M1 -.-> M2["必要时用 truncateEntrypointContent() 截断"]
+```
 
 ### 入口：`loadMemoryPrompt()`
 
@@ -101,13 +136,18 @@ settings.json autoMemoryEnabled    → 跟随设置
 
 ```
 loadMemoryPrompt()
-  ├─ KAIROS 模式？→ buildAssistantDailyLogPrompt()  [日志追加模式]
-  ├─ TEAMMEM 开启？→ buildCombinedMemoryPrompt()    [个人+团队双目录]
-  ├─ 正常模式 → buildMemoryLines()                   [单目录]
-  └─ 禁用 → return null
+  ├─ auto memory 未启用 → return null
+  ├─ KAIROS 开启且会话激活 → buildAssistantDailyLogPrompt()
+  ├─ TEAMMEM 开启且团队记忆可用 → buildCombinedMemoryPrompt()
+  ├─ 否则（普通模式）→ buildMemoryLines().join('\n')
 ```
 
-### `buildMemoryLines()` 构建的提示词结构
+这里要注意两点：
+
+- `KAIROS` 分支优先级最高；只要满足条件，就不会再走 `TEAMMEM` 或普通模式。
+- `TEAMMEM` 不是独立于 auto memory 的单独模式，它建立在 auto memory 可用的前提上。
+
+### `buildMemoryLines()` 构建的基础提示词结构
 
 ```
 # auto memory
@@ -116,13 +156,22 @@ loadMemoryPrompt()
 
 ## Types of memory          ← 四种类型的定义和示例
 ## What NOT to save         ← 排除规则
-## How to save memories     ← 两步保存流程
+## How to save memories     ← 保存规则（是否两步取决于 skipIndex）
 ## When to access memories  ← 何时查阅
-## Before recommending      ← 引用前验证
+## Trusting recalled context ← 引用前验证 / 谨慎使用回忆
 ## Memory and other forms   ← 与 Plan/Task 的区别
-
-## MEMORY.md                ← 索引内容（或"当前为空"）
 ```
+
+`buildMemoryLines()` 只负责拼接这部分“行为说明”文本，本身**不会**读取或注入 `MEMORY.md` 内容。
+
+### `buildMemoryPrompt()` 如何附加 `MEMORY.md`
+
+真正把 `MEMORY.md` 加进提示词的是 `buildMemoryPrompt()`：
+
+1. 先调用 `buildMemoryLines()` 生成基础提示词。
+2. 同步读取记忆目录下的 `MEMORY.md`。
+3. 如果有内容，执行截断并追加到末尾。
+4. 如果为空，则追加 “Your MEMORY.md is currently empty...” 提示。
 
 ### MEMORY.md 截断策略
 
@@ -425,7 +474,8 @@ maxTurns = 5  // 分叉代理最多 5 个 turn
 │                                                      │
 │  loadMemoryPrompt()                                  │
 │    → ensureMemoryDirExists()                        │
-│    → buildMemoryLines() + MEMORY.md 内容             │
+│    → 按分支构建提示词：                               │
+│      KAIROS / TEAMMEM / 普通模式 / null              │
 │    → 注入系统提示词                                   │
 └────────────────────────┬────────────────────────────┘
                          ↓
@@ -452,7 +502,8 @@ maxTurns = 5  // 分叉代理最多 5 个 turn
 │    → 互斥检查（主代理已写？跳过）                     │
 │    → 构建提取提示词 + 记忆清单                        │
 │    → runForkedAgent() [共享缓存, 限制工具, 5 turns]   │
-│    → 写入新记忆文件 + 更新 MEMORY.md                  │
+│    → 写入新记忆文件                                  │
+│    → 需要索引时再更新 MEMORY.md                       │
 │    → 通知用户                                        │
 └────────────────────────┬────────────────────────────┘
                          ↓

@@ -15,7 +15,7 @@ export PATH="$HOME/path/to/claude-code-haha/bin:$PATH"
 alias claude-haha="$HOME/path/to/claude-code-haha/bin/claude-haha"
 ```
 
-然后重新加载配置：
+然后重新加载配置：·
 
 ```bash
 source ~/.bashrc  # 或 source ~/.zshrc
